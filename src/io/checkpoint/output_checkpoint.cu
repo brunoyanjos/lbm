@@ -75,6 +75,8 @@ namespace io
                 throw std::runtime_error("Checkpoint real_t precision does not match this executable");
             if (cfg.reg_order != expected.reg_order || cfg.recurrence != expected.recurrence)
                 throw std::runtime_error("Checkpoint regularization config does not match this executable");
+            if (cfg.u_lid != expected.u_lid)
+                throw std::runtime_error("Checkpoint lid velocity does not match this executable");
             if (cfg.field_count != expected.field_count ||
                 cfg.node_count != expected.node_count ||
                 cfg.field_bytes != expected.field_bytes ||

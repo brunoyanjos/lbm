@@ -39,6 +39,7 @@ set -euo pipefail
 : "${STENCIL:=D2Q9}"
 : "${T_STAR_END:=1000}"
 : "${AVG_START_T_STAR:=0}"
+: "${U_LID:=}"
 : "${VERBOSE:=0}"
 : "${VTI_INTERVAL:=0}"
 : "${WARMUP:=100}"
@@ -150,7 +151,7 @@ else:
 
 nx, ny, q, real_bytes, real_is_double, _cur, _field_count, reg_order, recurrence = values[4:13]
 node_count, field_bytes, payload_bytes, step, n_steps, save_interval, vti_save_interval = values[13:20]
-re, _u_lid, _tau, _omega = values[20:24]
+re, u_lid, _tau, _omega = values[20:24]
 stencil_name = values[25].split(b"\0", 1)[0].decode("ascii")
 checkpoint_t_star = step // save_interval
 
@@ -162,6 +163,7 @@ print(f"REAL={real}")
 print(f"NX={nx}")
 print(f"NY={ny}")
 print(f"RE={re:.17g}")
+print(f"U_LID={u_lid:.17g}")
 print(f"REG_ORDER={reg_order}")
 print(f"RECURRENCE={recurrence}")
 print(f"CHECKPOINT_N_STEPS={n_steps}")
@@ -187,6 +189,7 @@ PY
       NX) NX="${value}" ;;
       NY) NY="${value}" ;;
       RE) RE="${value}" ;;
+      U_LID) U_LID="${value}" ;;
       REG_ORDER) REG_ORDER="${value}" ;;
       RECURRENCE) RECURRENCE="${value}" ;;
       CHECKPOINT_N_STEPS) CHECKPOINT_N_STEPS="${value}" ;;
@@ -212,6 +215,7 @@ while [[ $# -gt 0 ]]; do
     --stencil)        STENCIL="$2"; shift 2 ;;
     --real)           REAL="$2"; shift 2 ;;
     --re)             RE="$2"; shift 2 ;;
+    --u_lid)          U_LID="$2"; shift 2 ;;
     --restart)        RESTART="$2"; shift 2 ;;
     --checkpoint_run_id) CHECKPOINT_RUN_ID="$2"; shift 2 ;;
     --checkpoint_dir) CHECKPOINT_DIR="$2"; shift 2 ;;
@@ -250,6 +254,7 @@ Usage:
   bash compile.sh --device 0
   bash compile.sh --grid 256x128
   bash compile.sh --t_star_end 1000
+  bash compile.sh --u_lid 0.0256
   bash compile.sh --avg_start_t_star 500
   bash compile.sh --vti_interval 10000
   bash compile.sh --reg_order 3 --recurrence 1
@@ -302,6 +307,13 @@ fi
 [[ "${NX}" =~ ^[0-9]+$ ]] || die "NX must be numeric: '${NX}'"
 [[ "${NY}" =~ ^[0-9]+$ ]] || die "NY must be numeric: '${NY}'"
 [[ "${DEVICE}" =~ ^[0-9]+$ ]] || die "DEVICE must be numeric: '${DEVICE}'"
+if [[ -n "${U_LID}" ]]; then
+  [[ "${U_LID}" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$ ]] ||
+    die "U_LID must be a positive decimal number: '${U_LID}'"
+  if [[ "${U_LID}" =~ ^[0-9]+$ ]]; then
+    U_LID="${U_LID}.0"
+  fi
+fi
 
 if [[ -n "${GRID}" ]]; then
   parse_grid "${GRID}"
@@ -356,6 +368,7 @@ if [[ "${CLEAN}" == "1" ]]; then
 fi
 
 mkdir -p "${OBJ_DIR}"
+NVCC_TMP_DIR="$(cd "${OBJ_DIR}" && pwd)"
 rm -f "${BIN_PATH}"
 
 # =====================================================
@@ -397,6 +410,9 @@ NVCCFLAGS+=(-DLBM_REG_ORDER="${REG_ORDER}" -DLBM_USE_RECURRENCE="${RECURRENCE}")
 
 if [[ -n "${RE}" ]]; then
   NVCCFLAGS+=(-DLBM_RE="${RE}")
+fi
+if [[ -n "${U_LID}" ]]; then
+  NVCCFLAGS+=(-DLBM_U_LID="${U_LID}")
 fi
 
 NVCCFLAGS+=(-DLBM_T_STAR_END="${T_STAR_END}")
@@ -454,9 +470,9 @@ for cu in "${CU_FILES[@]}"; do
   printf "\r[NVCC %2d/%2d] %-70s" "${COUNT}" "${TOTAL}" "${cu}"
 
   if [[ "${RDC}" == "1" ]]; then
-    nvcc "${NVCCFLAGS[@]}" -dc "${cu}" -o "${obj}"
+    TMPDIR="${NVCC_TMP_DIR}" nvcc "${NVCCFLAGS[@]}" -dc "${cu}" -o "${obj}"
   else
-    nvcc "${NVCCFLAGS[@]}" -c "${cu}" -o "${obj}"
+    TMPDIR="${NVCC_TMP_DIR}" nvcc "${NVCCFLAGS[@]}" -c "${cu}" -o "${obj}"
   fi
 done
 
@@ -469,7 +485,7 @@ printf '\r\033[K'
 echo "[LINK] ${BIN_PATH}"
 LINKFLAGS=()
 if [[ "${RDC}" == "1" ]]; then LINKFLAGS+=(-lcudadevrt); fi
-nvcc "${NVCCFLAGS[@]}" "${OBJ_FILES[@]}" "${LINKFLAGS[@]}" -o "${BIN_PATH}"
+TMPDIR="${NVCC_TMP_DIR}" nvcc "${NVCCFLAGS[@]}" "${OBJ_FILES[@]}" "${LINKFLAGS[@]}" -o "${BIN_PATH}"
 
 echo "✔ Build successful: ${BIN_PATH}"
 

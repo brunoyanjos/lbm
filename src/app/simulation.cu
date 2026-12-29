@@ -20,6 +20,7 @@
 #include "../core/geometry.h"
 
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <algorithm>
 
@@ -191,7 +192,8 @@ namespace app
             }
             if (flow_averages.samples > 0)
                 io::write_flow_averages(flow_averages, t_end, ctx.out_dir);
-            io::write_centerline_profiles(state, t_end * U_LID / NX, ctx.out_dir);
+            const int final_t_star = static_cast<int>(std::lround(t_end * U_LID / NX));
+            io::write_centerline_profiles(state, final_t_star, ctx.out_dir);
         }
 
         const double gpu_s = gt.stop_seconds();

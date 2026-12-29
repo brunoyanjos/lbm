@@ -1,5 +1,6 @@
 #pragma once
 #include <cuda_runtime.h>
+#include <cmath>
 #include <iostream>
 
 #include "../core/geometry.h"
@@ -48,6 +49,7 @@ inline void print_simulation_summary(const CudaConfig &cfg,
     // Physics / nondimensional
     std::cout << "Re                : " << RE << "\n";
     std::cout << "U_lid             : " << U_LID << "\n";
+    std::cout << "Mach (lid)        : " << U_LID / std::sqrt(Stencil::cs2) << "\n";
     std::cout << "L_char            : " << L_CHAR << "\n";
     std::cout << "nu (visc)         : " << VISC << "\n";
     std::cout << "tau               : " << TAU << "\n";
